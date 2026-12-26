@@ -49,6 +49,7 @@ jobs:
           WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
         run: |
           # Without certificates the installers work, but the system warns people who open them.
+          sign=""
           if [ "$RUNNER_OS" = macOS ] && [ -n "$MAC_CERTIFICATE" ]; then
             export CSC_LINK="$MAC_CERTIFICATE" CSC_KEY_PASSWORD="$MAC_CERTIFICATE_PASSWORD"
             if [ -n "$MAC_NOTARY_ID" ]; then export APPLE_ID="$MAC_NOTARY_ID" APPLE_APP_SPECIFIC_PASSWORD="$MAC_NOTARY_PASSWORD" APPLE_TEAM_ID="$MAC_NOTARY_TEAM"; fi
@@ -56,8 +57,10 @@ jobs:
             export CSC_LINK="$WINDOWS_CERTIFICATE" CSC_KEY_PASSWORD="$WINDOWS_CERTIFICATE_PASSWORD"
           else
             export CSC_IDENTITY_AUTO_DISCOVERY=false
+            # A Mac calls an app without any signature damaged. This one names no developer.
+            if [ "$RUNNER_OS" = macOS ]; then sign="--config.mac.identity=-"; fi
           fi
-          npx --no-install electron-builder ${{ matrix.flags }} --publish never
+          npx --no-install electron-builder ${{ matrix.flags }} --publish never $sign
       - name: Start the app once
         run: |
           case "$RUNNER_OS" in
@@ -66,6 +69,7 @@ jobs:
           *) app=$(find dist/linux-unpacked -maxdepth 1 -type f -perm -u+x ! -name '*.so*' ! -name 'chrome*' | head -n 1) ;;
           esac
           [ -n "$app" ] || { echo "The packed app was not found."; exit 1; }
+          if [ "$RUNNER_OS" = macOS ]; then codesign --verify --deep --strict --verbose=1 "${app%/Contents/MacOS/*}" || { echo "The app's signature is not valid, so a Mac would call it damaged."; exit 1; }; fi
           echo "Starting $app"
           if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a "$app" --no-sandbox > start.log 2>&1 & else "$app" > start.log 2>&1 & fi
           pid=$!
