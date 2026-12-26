@@ -1,0 +1,25 @@
+{
+  "name": "desk-notes",
+  "version": "1.0.0",
+  "description": "A small desktop app for notes",
+  "author": "Drydock test <khanaldd@users.noreply.github.com>",
+  "homepage": "https://github.com/khanaldd/drydock-test-desktop",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test",
+    "dist": "electron-builder"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "test.drydock.desknotes",
+    "productName": "Desk Notes",
+    "files": ["*.js", "index.html", "!**/test/**"],
+    "mac": { "category": "public.app-category.productivity" },
+    "linux": { "target": ["AppImage", "deb"], "category": "Utility" }
+  }
+}
