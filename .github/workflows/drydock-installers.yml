@@ -58,7 +58,7 @@ jobs:
           else
             export CSC_IDENTITY_AUTO_DISCOVERY=false
             # A Mac calls an app without any signature damaged. This one names no developer.
-            if [ "$RUNNER_OS" = macOS ]; then sign="--config.mac.identity=-"; fi
+            if [ "$RUNNER_OS" = macOS ]; then sign="--config.mac.identity=- --config.mac.hardenedRuntime=false"; fi
           fi
           npx --no-install electron-builder ${{ matrix.flags }} --publish never $sign
       - name: Start the app once
@@ -70,12 +70,30 @@ jobs:
           esac
           [ -n "$app" ] || { echo "The packed app was not found."; exit 1; }
           if [ "$RUNNER_OS" = macOS ]; then codesign --verify --deep --strict --verbose=1 "${app%/Contents/MacOS/*}" || { echo "The app's signature is not valid, so a Mac would call it damaged."; exit 1; }; fi
+          # An app with a missing file shows an error box and stays open, so a running
+          # process proves nothing. A window has its own process.
+          windows() {
+            if [ "$RUNNER_OS" = Windows ]; then powershell -NoProfile -Command "@(Get-CimInstance Win32_Process | Where-Object { \$_.ExecutablePath -like '*win-unpacked*' -and \$_.CommandLine -like '*--type=renderer*' }).Count" | tr -d '\r'
+            else ps ax -o args= | grep -c -e '--type=[r]enderer' || true; fi
+          }
           echo "Starting $app"
+          export ELECTRON_ENABLE_LOGGING=1
           if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a "$app" --no-sandbox > start.log 2>&1 & else "$app" > start.log 2>&1 & fi
           pid=$!
-          sleep 15
-          if kill -0 "$pid" 2>/dev/null; then echo "It started and kept running."; kill "$pid" 2>/dev/null || true
-          else cat start.log; echo "The app closed right after it started."; exit 1; fi
+          seen=0
+          for i in $(seq 1 40); do
+            sleep 1
+            kill -0 "$pid" 2>/dev/null || break
+            seen=$(windows)
+            if [ "${seen:-0}" -gt 0 ]; then sleep 5; break; fi
+          done
+          problem=""
+          if ! kill -0 "$pid" 2>/dev/null; then problem="The app closed right after it started."
+          elif [ "${seen:-0}" = 0 ]; then problem="The app runs, but it opened no window. Often a file or package is missing in the packed app. If your app has no window on purpose, delete this step."
+          elif grep -qE "Failed to load URL: file:|Unable to load preload script|Cannot find (module|package)|Uncaught Exception" start.log; then problem="The window opened, but the app reported an error."; fi
+          kill "$pid" 2>/dev/null || true
+          if [ -n "$problem" ]; then tail -n 60 start.log; echo "$problem"; exit 1; fi
+          echo "It started, opened a window and kept running."
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.name }}
@@ -105,5 +123,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          # GitHub turns spaces in names into dots, and the checksums must fit the names.
+          find files -type f -name '* *' | while IFS= read -r f; do n=$(basename "$f"); mv -n "$f" "$(dirname "$f")/${n// /.}"; done
           find files -type f -print0 | xargs -0 sha256sum | sed 's|  .*/|  |' > SHA256SUMS.txt
           find files -type f -print0 | xargs -0 gh release create "$GITHUB_REF_NAME" --draft --generate-notes --title "$GITHUB_REF_NAME" SHA256SUMS.txt
