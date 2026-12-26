@@ -18,7 +18,7 @@
   "build": {
     "appId": "test.drydock.desknotes",
     "productName": "Desk Notes",
-    "files": ["*.js", "index.html", "!**/test/**"],
+    "files": ["*.js", "!notes.js", "index.html", "!**/test/**"],
     "mac": { "category": "public.app-category.productivity" },
     "linux": { "target": ["AppImage", "deb"], "category": "Utility" }
   }
